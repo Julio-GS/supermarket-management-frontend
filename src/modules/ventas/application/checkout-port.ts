@@ -27,12 +27,24 @@ export interface ItemSplitTicketDraft {
   group_2_quantity: number
 }
 
+/**
+ * Cart price snapshot for a catalog row, computed by the existing checkout pricing.
+ * Decimal strings. Used by the offline desktop adapter; the API adapter ignores it.
+ */
+export interface CatalogLinePriceSnapshot {
+  name: string
+  unitPrice: string
+  subtotal: string
+  discountAmount: string
+}
+
 /** Catalog-fixed checkout item (standard product with catalog price). */
 export interface CatalogFixedCheckoutItem {
   kind: "catalog-fixed"
   productId: string
   quantity: number
   splitTicket?: ItemSplitTicketDraft
+  priceSnapshot?: CatalogLinePriceSnapshot
 }
 
 /** Catalog-manual checkout item (special product with manual price). */
@@ -42,6 +54,7 @@ export interface CatalogManualCheckoutItem {
   quantity: 1
   lineTotal: string
   splitTicket?: ItemSplitTicketDraft
+  priceSnapshot?: CatalogLinePriceSnapshot
 }
 
 /** Ad-hoc checkout item (non-catalog line entered by cashier). */

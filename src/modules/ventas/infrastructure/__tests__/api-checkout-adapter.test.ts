@@ -360,6 +360,39 @@ describe("createApiCheckoutAdapter", () => {
 
 // ── Split-ticket exclusivity ────────────────────────────────────
 
+describe("api-checkout-adapter — desktop price snapshot stays off the wire", () => {
+  beforeEach(() => {
+    process.env.NEXT_PUBLIC_API_BASE_URL = "https://api.example.com/api/v1"
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify({
+      id: "V-SNAP", total: "2.16", payment_methods: [], items: [], split_ticket_groups: null, invoice_status: "none",
+      cae: null, cae_vto: null, cbte_nro: null, cbte_tipo: null, pto_vta: null, invoice_requested_at: null,
+      created_at: new Date().toISOString(), updated_at: new Date().toISOString(),
+    }), { status: 201 })))
+  })
+  afterEach(() => vi.unstubAllGlobals())
+
+  it("keeps the catalog-fixed request body identical when a price snapshot is present", async () => {
+    await createApiCheckoutAdapter().save({
+      invoiceRequested: false,
+      items: [{
+        kind: "catalog-fixed",
+        productId: "P001",
+        quantity: 2,
+        priceSnapshot: { name: "Manzana Roja", unitPrice: "1.20", subtotal: "2.40", discountAmount: "0.24" },
+      }],
+      paymentMethods: [{ method: "card", amount: "2.16" }],
+      saleTotal: "2.16",
+    })
+
+    const body = JSON.parse((vi.mocked(fetch).mock.calls[0][1] as { body: string }).body)
+    expect(body).toEqual({
+      invoice_requested: false,
+      items: [{ product_id: "P001", quantity: 2 }],
+      payment_methods: [{ method: "card", amount: "2.16" }],
+    })
+  })
+})
+
 describe("api-checkout-adapter — split-ticket exclusivity", () => {
   it("strips per-item split_ticket when top-level split_ticket_groups are present (catalog-only)", async () => {
     globalThis.fetch = vi.fn().mockResolvedValue(

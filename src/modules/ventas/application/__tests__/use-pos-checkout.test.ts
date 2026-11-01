@@ -1189,3 +1189,81 @@ describe("usePosCheckout — fiscal VAT hardening (VAT-1)", () => {
     expect(result.current.checkoutError!.message).toContain("Pan Exento")
   })
 })
+
+// ── Catalog price snapshot for offline desktop rows ──
+
+describe("usePosCheckout — catalog price snapshot", () => {
+  it("attaches cart price and existing promotion discount to catalog-fixed draft rows", async () => {
+    const checkoutAdapter = createFakeCheckoutAdapter()
+    const saveSpy = vi.spyOn(checkoutAdapter, "save")
+    const catalogAdapter = createFakeCatalogQueryAdapter([apple])
+    const { result } = renderHook(() => usePosCheckout(catalogAdapter, checkoutAdapter))
+
+    const items: CartItem[] = [
+      {
+        kind: "catalog",
+        quantity: 2,
+        product: {
+          id: apple.id,
+          name: apple.name,
+          price: apple.price,
+          unit: apple.unit,
+          iva: apple.iva,
+          promotions: null,
+          storePromotions: [
+            {
+              id: "store-10",
+              name: "Semana 10%",
+              description: null,
+              scope: "store",
+              type: "percentage",
+              discountPercent: 10,
+              startDate: null,
+              endDate: null,
+              weekdays: null,
+            },
+          ],
+        },
+      },
+    ]
+
+    await act(async () => {
+      await result.current.checkout({ items, invoiceRequested: false, saleTotal: "2.16" })
+    })
+
+    expect(saveSpy).toHaveBeenCalledTimes(1)
+    expect(saveSpy.mock.calls[0][0].items[0]).toMatchObject({
+      kind: "catalog-fixed",
+      productId: apple.id,
+      quantity: 2,
+      priceSnapshot: { name: apple.name, unitPrice: "1.20", subtotal: "2.40", discountAmount: "0.24" },
+    })
+  })
+
+  it("attaches the manual line total snapshot to catalog-manual draft rows", async () => {
+    const checkoutAdapter = createFakeCheckoutAdapter()
+    const saveSpy = vi.spyOn(checkoutAdapter, "save")
+    const catalogAdapter = createFakeCatalogQueryAdapter([apple])
+    const { result } = renderHook(() => usePosCheckout(catalogAdapter, checkoutAdapter))
+
+    const items: CartItem[] = [
+      {
+        kind: "catalog",
+        quantity: 1,
+        manualLineTotal: "5.50",
+        product: { id: apple.id, name: apple.name, price: 5.5, unit: apple.unit, iva: apple.iva, promotions: null, storePromotions: null },
+      },
+    ]
+
+    await act(async () => {
+      await result.current.checkout({ items, invoiceRequested: false, saleTotal: "5.50" })
+    })
+
+    expect(saveSpy.mock.calls[0][0].items[0]).toMatchObject({
+      kind: "catalog-manual",
+      productId: apple.id,
+      lineTotal: "5.50",
+      priceSnapshot: { name: apple.name, unitPrice: "5.50", subtotal: "5.50", discountAmount: "0.00" },
+    })
+  })
+})

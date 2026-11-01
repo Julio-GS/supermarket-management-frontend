@@ -58,11 +58,17 @@ export interface OfflineSalePaymentInput {
   amount: string
 }
 
+/** Sale-level manual discount sent with an offline sale. Not allocated to product lines. */
+export type OfflineSaleManualDiscountInput =
+  | { modality: "fixed"; amount: string }
+  | { modality: "percentage"; percentage: string; amount: string }
+
 export interface OfflineSaleInput {
   items: OfflineSaleItemInput[]
   payments: OfflineSalePaymentInput[]
   invoiceRequested: boolean
   total: string
+  manualDiscount?: OfflineSaleManualDiscountInput
 }
 
 export interface OfflineSaleIpcResult {
@@ -268,6 +274,10 @@ export interface SaleDesktopRecord {
   invoiceRequestedAt: string | null
   invoiceRequested?: boolean
   syncStatus?: string | null
+  /** Stored amount; null when unknown. "0.00" is a confirmed zero. */
+  manualDiscountAmount?: string | null
+  manualDiscountModality?: "fixed" | "percentage" | null
+  manualDiscountPercentage?: string | null
 }
 
 export interface StockMovementDesktopRecord {

@@ -1,5 +1,5 @@
-import type { CheckoutPort, CheckoutDraft, CheckoutItemDraft } from "../application/checkout-port";
-import type { Sale, SaleItem, PaymentAllocation, AppliedPromotion } from "../domain/sale";
+import type { CheckoutPort, CheckoutDraft, CheckoutItemDraft, CatalogLinePriceSnapshot } from "../application/checkout-port";
+import type { Sale, SaleItem, PaymentAllocation } from "../domain/sale";
 import { parseInvoiceStatus } from "../domain/sale";
 import type { PaymentMethodCode } from "../domain/payment-method";
 import type { CheckoutErrorCode } from "../domain/checkout-error";
@@ -9,25 +9,40 @@ import type { OfflineSaleInput, OfflineSaleItemInput, OfflineSalePaymentInput, O
 // Serialization helpers — convert CheckoutDraft -> OfflineSaleInput
 // ---------------------------------------------------------------------------
 
+/**
+ * Catalog rows are persisted from the cart price snapshot. The desktop store writes
+ * the supplied amounts as-is, so a row without a snapshot must not be sent as zeros.
+ */
+function requireCatalogSnapshot(productId: string, snapshot: CatalogLinePriceSnapshot | undefined): CatalogLinePriceSnapshot {
+  if (!snapshot) {
+    const err = new Error(`Falta el precio del producto ${productId} para la venta sin conexión.`) as Error & { code: CheckoutErrorCode };
+    err.code = "SERVER_ERROR";
+    throw err;
+  }
+  return snapshot;
+}
+
 function serializeCheckoutItem(item: CheckoutItemDraft): OfflineSaleItemInput {
   switch (item.kind) {
-    case "catalog-fixed":
+    case "catalog-fixed": {
+      const snapshot = requireCatalogSnapshot(item.productId, item.priceSnapshot);
       return {
         productId: item.productId,
-        name: item.productId, // Will be resolved from local catalog; IPC only requires productId
+        name: snapshot.name,
         quantity: item.quantity,
-        unitPrice: "0", // Will be resolved locally; IPC/desktop handles pricing
-        subtotal: "0",
-        discountAmount: "0",
+        unitPrice: snapshot.unitPrice,
+        subtotal: snapshot.subtotal,
+        discountAmount: snapshot.discountAmount,
       };
+    }
     case "catalog-manual":
       return {
         productId: item.productId,
-        name: item.productId,
+        name: item.priceSnapshot?.name ?? item.productId,
         quantity: 1,
         unitPrice: item.lineTotal,
         subtotal: item.lineTotal,
-        discountAmount: "0",
+        discountAmount: item.priceSnapshot?.discountAmount ?? "0",
       };
     case "ad-hoc":
       return {
@@ -98,6 +113,7 @@ export function createDesktopCheckoutAdapter(): CheckoutPort {
         })),
         invoiceRequested: draft.invoiceRequested,
         total: draft.saleTotal,
+        manualDiscount: draft.manualDiscount,
       };
 
       const result: OfflineSaleIpcResult = await bridge.complete(input);
@@ -120,32 +136,33 @@ export function createDesktopCheckoutAdapter(): CheckoutPort {
         throw err;
       }
 
-      // Map IPC result to domain Sale shape
+      // The complete result already carries the persisted sale details. Use them when
+      // present (a persisted sale always has at least one item and one payment). Otherwise
+      // use the rows and discount that were sent: the desktop store writes them as-is.
       const s = result.sale!;
+      const hasDetails = Array.isArray(s.items) && s.items.length > 0
+        && Array.isArray(s.paymentMethods) && s.paymentMethods.length > 0;
+      const md = draft.manualDiscount;
+      const sentItems: SaleItem[] = input.items.map((item): SaleItem => ({
+        productId: item.productId,
+        name: item.name,
+        description: item.description,
+        quantity: item.quantity,
+        unitPrice: item.unitPrice,
+        subtotal: item.subtotal,
+        discountAmount: item.discountAmount,
+        appliedPromotions: [],
+        appliedPromotionId: null,
+        appliedPromotionType: null,
+      }));
       const sale: Sale = {
         id: s.id,
         createdAt: s.createdAt,
         updatedAt: s.createdAt,
         customer: s.customer,
-        items: draft.items.map((item): SaleItem => {
-          const base: SaleItem = {
-            productId: item.kind === "ad-hoc" ? item.draftId : item.productId,
-            name: item.kind === "ad-hoc" ? item.name : item.productId,
-            description: item.kind === "ad-hoc" ? item.description : undefined,
-            quantity: item.quantity,
-            unitPrice: item.kind === "ad-hoc" ? item.unitPrice : "0",
-            subtotal: item.kind === "ad-hoc"
-              ? (parseFloat(item.unitPrice) * item.quantity).toFixed(2)
-              : "0",
-            discountAmount: "0.00",
-            appliedPromotions: [] as AppliedPromotion[],
-            appliedPromotionId: null,
-            appliedPromotionType: null,
-          };
-          return base;
-        }),
+        items: hasDetails ? s.items : sentItems,
         total: s.total,
-        paymentMethods: draft.paymentMethods.map((pm): PaymentAllocation => ({
+        paymentMethods: (hasDetails ? s.paymentMethods : draft.paymentMethods).map((pm): PaymentAllocation => ({
           method: normalizePaymentMethod(pm.method),
           amount: pm.amount,
         })),
@@ -157,6 +174,9 @@ export function createDesktopCheckoutAdapter(): CheckoutPort {
         ptoVta: null,
         invoiceRequestedAt: null,
         splitTicketGroups: null,
+        manualDiscountAmount: hasDetails ? (s.manualDiscountAmount ?? null) : (md?.amount ?? "0.00"),
+        manualDiscountModality: hasDetails ? (s.manualDiscountModality ?? null) : (md?.modality ?? null),
+        manualDiscountPercentage: hasDetails ? (s.manualDiscountPercentage ?? null) : (md?.modality === "percentage" ? md.percentage : null),
       };
 
       // Emit warnings if any
