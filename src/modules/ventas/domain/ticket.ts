@@ -3,8 +3,10 @@ import type { SplitTicketGroupDraft, ManualDiscountCode } from "../application/c
 
 /**
  * Item line captured from the cart at checkout time, before cart reset.
- * Backend SaleItem.name is always "" — the cart is the only trustworthy source
- * for product names and unit prices at checkout.
+ * At checkout the cart is the source for product names and unit prices.
+ * For reprints, the backend now returns SaleItem.name (stored at creation, or
+ * resolved from the catalog for legacy rows); the snapshot mapper falls back
+ * to the description or "Producto" so a ticket line never prints blank.
  */
 export interface TicketItemLine {
   productId: string

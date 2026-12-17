@@ -55,7 +55,7 @@ function mapSaleItemToTicketLine(item: SaleItem): TicketItemLine {
   const isAdHoc = item.kind === "ad-hoc"
   return {
     productId: item.productId,
-    name: item.name,
+    name: item.name?.trim() || item.description?.trim() || "Producto",
     description: item.description,
     quantity: item.quantity,
     unitPrice: item.unitPrice,
