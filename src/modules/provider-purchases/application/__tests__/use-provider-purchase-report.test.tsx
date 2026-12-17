@@ -2,24 +2,30 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { act, renderHook } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { ReactNode } from "react"
-import type {
-  ProviderPurchaseReport,
-  ReportWindow,
-} from "../../domain/provider-purchase"
+import type { ReportQuery } from "@/modules/reportes"
+import type { ProviderPurchaseReport } from "../../domain/provider-purchase"
 import { useProviderPurchaseReport } from "../use-provider-purchase-report"
 
 // ── Mocks ────────────────────────────────────────────────────────────────────
 
-const mockReport = vi.fn<(window: ReportWindow) => Promise<ProviderPurchaseReport>>()
+const mockReport = vi.fn<(query: ReportQuery) => Promise<ProviderPurchaseReport>>()
 
 vi.mock(
   "../../infrastructure/api-provider-purchase-repository",
   () => ({
     providerPurchaseRepository: {
-      report: (window: ReportWindow) => mockReport(window),
+      report: (query: ReportQuery) => mockReport(query),
     },
   })
 )
+
+const DAY: ReportQuery = { kind: "fixed", window: "day" }
+const WEEK: ReportQuery = { kind: "fixed", window: "week" }
+const CUSTOM: ReportQuery = {
+  kind: "custom-range",
+  startDate: "2026-12-01",
+  endDate: "2026-12-15",
+}
 
 // ── Fixtures ──────────────────────────────────────────────────────────────────
 
@@ -75,7 +81,7 @@ describe("useProviderPurchaseReport", () => {
   it("fetches report with given window and exposes data", async () => {
     mockReport.mockResolvedValue(makeReport())
 
-    const { result } = renderHook(() => useProviderPurchaseReport("day"), {
+    const { result } = renderHook(() => useProviderPurchaseReport(DAY), {
       wrapper: createWrapper(queryClient),
     })
 
@@ -91,7 +97,7 @@ describe("useProviderPurchaseReport", () => {
   it("exposes loading state during fetch", async () => {
     mockReport.mockResolvedValue(makeReport())
 
-    const { result } = renderHook(() => useProviderPurchaseReport("day"), {
+    const { result } = renderHook(() => useProviderPurchaseReport(DAY), {
       wrapper: createWrapper(queryClient),
     })
 
@@ -105,7 +111,7 @@ describe("useProviderPurchaseReport", () => {
   it("exposes error when report fails", async () => {
     mockReport.mockRejectedValue(new Error("Report error"))
 
-    const { result } = renderHook(() => useProviderPurchaseReport("day"), {
+    const { result } = renderHook(() => useProviderPurchaseReport(DAY), {
       wrapper: createWrapper(queryClient),
     })
 
@@ -120,11 +126,11 @@ describe("useProviderPurchaseReport", () => {
     mockReport.mockResolvedValue(makeReport())
 
     const { result, rerender } = renderHook(
-      ({ window }: { window: ReportWindow }) =>
-        useProviderPurchaseReport(window),
+      ({ query }: { query: ReportQuery }) =>
+        useProviderPurchaseReport(query),
       {
         wrapper: createWrapper(queryClient),
-        initialProps: { window: "day" },
+        initialProps: { query: DAY },
       }
     )
 
@@ -133,20 +139,20 @@ describe("useProviderPurchaseReport", () => {
     })
 
     expect(mockReport).toHaveBeenCalledTimes(1)
-    expect(mockReport).toHaveBeenCalledWith("day")
+    expect(mockReport).toHaveBeenCalledWith(DAY)
 
     // Switch to week
     mockReport.mockResolvedValue(
       makeReport({ window: "week", totalAmount: "50000.00" })
     )
-    rerender({ window: "week" })
+    rerender({ query: WEEK })
 
     await vi.waitFor(() => {
       expect(result.current.report?.window).toBe("week")
     })
 
     expect(mockReport).toHaveBeenCalledTimes(2)
-    expect(mockReport).toHaveBeenCalledWith("week")
+    expect(mockReport).toHaveBeenCalledWith(WEEK)
     expect(result.current.report?.totalAmount).toBe("50000.00")
   })
 
@@ -155,7 +161,7 @@ describe("useProviderPurchaseReport", () => {
 
     const { result } = renderHook(
       () =>
-        useProviderPurchaseReport(null as unknown as ReportWindow),
+        useProviderPurchaseReport(null),
       {
         wrapper: createWrapper(queryClient),
       }
@@ -165,5 +171,34 @@ describe("useProviderPurchaseReport", () => {
     expect(result.current.report).toBeNull()
     expect(result.current.isLoading).toBe(false)
     expect(mockReport).not.toHaveBeenCalled()
+  })
+
+  it("fetches a custom range query and refetches when its dates change", async () => {
+    mockReport.mockResolvedValue(makeReport({ window: "custom" as never }))
+
+    const { result, rerender } = renderHook(
+      ({ query }: { query: ReportQuery }) => useProviderPurchaseReport(query),
+      {
+        wrapper: createWrapper(queryClient),
+        initialProps: { query: CUSTOM },
+      }
+    )
+
+    await vi.waitFor(() => {
+      expect(result.current.report).not.toBeNull()
+    })
+    expect(mockReport).toHaveBeenCalledWith(CUSTOM)
+
+    const OTHER: ReportQuery = {
+      kind: "custom-range",
+      startDate: "2026-12-01",
+      endDate: "2026-12-16",
+    }
+    rerender({ query: OTHER })
+
+    await vi.waitFor(() => {
+      expect(mockReport).toHaveBeenCalledWith(OTHER)
+    })
+    expect(mockReport).toHaveBeenCalledTimes(2)
   })
 })

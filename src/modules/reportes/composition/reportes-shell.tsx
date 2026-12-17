@@ -1,41 +1,17 @@
 "use client"
 
-import { useState } from "react"
 import { Calendar, TrendingUp, AlertCircle } from "lucide-react"
 
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Badge } from "@/components/ui/badge"
-import { Button } from "@/components/ui/button"
-import { Input } from "@/components/ui/input"
 import { formatCurrency } from "@/shared/presentation/currency"
 import { PAYMENT_METHOD_LABELS } from "@/modules/ventas"
 import { useReportWindow } from "../application/use-report-window"
 import { useBusinessReport } from "../application/use-business-report"
 import { businessReportPort } from "./reportes-ports"
-import type { BusinessReportFiscalBucket, FiscalIncidentAvailability, FixedReportWindow, ReportQuery } from "../domain/report-read-models"
-
-const WINDOW_OPTIONS: { value: FixedReportWindow; label: string }[] = [
-  { value: "day", label: "Hoy" },
-  { value: "week", label: "Semana" },
-  { value: "month", label: "Mes" },
-]
-
-const CUSTOM_OPTIONS = [
-  { value: "single", label: "Un día" },
-  { value: "range", label: "Rango" },
-] as const
-
-function todayArgentina(): string {
-  // Argentina calendar date in YYYY-MM-DD
-  const now = new Date()
-  // Convert to Argentina time and format
-  const argTime = new Date(now.toLocaleString("en-US", { timeZone: "America/Argentina/Buenos_Aires" }))
-  const y = argTime.getFullYear()
-  const m = String(argTime.getMonth() + 1).padStart(2, "0")
-  const d = String(argTime.getDate()).padStart(2, "0")
-  return `${y}-${m}-${d}`
-}
+import { ReportQuerySelector } from "../presentation/report-query-selector"
+import type { BusinessReportFiscalBucket, FiscalIncidentAvailability } from "../domain/report-read-models"
 
 function formatRangeLabel(startsAt: string, endsAt: string): string {
   try {
@@ -50,22 +26,6 @@ function formatRangeLabel(startsAt: string, endsAt: string): string {
     return `${start} – ${end}`
   } catch {
     return `${startsAt} – ${endsAt}`
-  }
-}
-
-function isQueryActive(query: ReportQuery, target: ReportQuery): boolean {
-  if (query.kind !== target.kind) return false
-  switch (query.kind) {
-    case "fixed":
-      return target.kind === "fixed" && query.window === target.window
-    case "custom-single-day":
-      return target.kind === "custom-single-day" && query.date === target.date
-    case "custom-range":
-      return (
-        target.kind === "custom-range" &&
-        query.startDate === target.startDate &&
-        query.endDate === target.endDate
-      )
   }
 }
 
@@ -109,145 +69,9 @@ export function ReportesShell() {
   const { query, setQuery } = useReportWindow()
   const { report, isLoading, error } = useBusinessReport(businessReportPort, query)
 
-  // Custom date form state
-  const [customMode, setCustomMode] = useState<"single" | "range">("single")
-  const [singleDate, setSingleDate] = useState(todayArgentina())
-  const [rangeStart, setRangeStart] = useState(todayArgentina())
-  const [rangeEnd, setRangeEnd] = useState(todayArgentina())
-  const [dateError, setDateError] = useState<string | null>(null)
-
-  const isCustomActive = query.kind === "custom-single-day" || query.kind === "custom-range"
-
-  const handleCustomApply = () => {
-    setDateError(null)
-
-    if (customMode === "single") {
-      if (!singleDate) {
-        setDateError("Seleccioná una fecha")
-        return
-      }
-      setQuery({ kind: "custom-single-day", date: singleDate })
-    } else {
-      if (!rangeStart || !rangeEnd) {
-        setDateError("Seleccioná ambas fechas")
-        return
-      }
-      if (rangeEnd < rangeStart) {
-        setDateError("La fecha final debe ser igual o posterior a la inicial")
-        return
-      }
-      setQuery({ kind: "custom-range", startDate: rangeStart, endDate: rangeEnd })
-    }
-  }
-
   return (
     <div className="flex flex-col gap-4">
-      {/* Window selector */}
-      <div className="flex flex-wrap items-center gap-2">
-        <Calendar className="size-4 text-muted-foreground" />
-        <div className="flex rounded-lg border border-border bg-background p-1">
-          {WINDOW_OPTIONS.map((opt) => (
-            <button
-              key={opt.value}
-              type="button"
-              onClick={() => setQuery({ kind: "fixed", window: opt.value })}
-              className={`rounded-md px-3 py-1.5 text-sm font-medium transition-colors ${
-                isQueryActive(query, { kind: "fixed", window: opt.value })
-                  ? "bg-[#006c3a] text-white shadow-sm"
-                  : "text-muted-foreground hover:text-foreground"
-              }`}
-            >
-              {opt.label}
-            </button>
-          ))}
-        </div>
-
-        {/* Custom date toggle */}
-        <button
-          type="button"
-          onClick={() => {
-            if (!isCustomActive) {
-              handleCustomApply()
-            }
-          }}
-          className={`rounded-md px-3 py-1.5 text-sm font-medium transition-colors border ${
-            isCustomActive
-              ? "bg-[#006c3a] text-white shadow-sm border-[#006c3a]"
-              : "border-border text-muted-foreground hover:text-foreground"
-          }`}
-        >
-          Personalizado
-        </button>
-      </div>
-
-      {/* Custom date controls */}
-      {isCustomActive && (
-        <div className="flex flex-wrap items-end gap-3 rounded-lg border border-border bg-card p-3">
-          {/* Mode toggle */}
-          <div className="flex rounded-lg border border-border bg-background p-1">
-            {CUSTOM_OPTIONS.map((opt) => (
-              <button
-                key={opt.value}
-                type="button"
-                onClick={() => setCustomMode(opt.value)}
-                className={`rounded-md px-3 py-1.5 text-sm font-medium transition-colors ${
-                  customMode === opt.value
-                    ? "bg-[#006c3a] text-white shadow-sm"
-                    : "text-muted-foreground hover:text-foreground"
-                }`}
-              >
-                {opt.label}
-              </button>
-            ))}
-          </div>
-
-          {customMode === "single" ? (
-            <div className="flex items-center gap-2">
-              <label className="text-sm text-muted-foreground">Fecha:</label>
-              <Input
-                type="date"
-                value={singleDate}
-                onChange={(e) => setSingleDate(e.target.value)}
-                className="w-44"
-              />
-            </div>
-          ) : (
-            <>
-              <div className="flex items-center gap-2">
-                <label className="text-sm text-muted-foreground">Desde:</label>
-                <Input
-                  type="date"
-                  value={rangeStart}
-                  onChange={(e) => setRangeStart(e.target.value)}
-                  className="w-44"
-                />
-              </div>
-              <div className="flex items-center gap-2">
-                <label className="text-sm text-muted-foreground">Hasta:</label>
-                <Input
-                  type="date"
-                  value={rangeEnd}
-                  onChange={(e) => setRangeEnd(e.target.value)}
-                  className="w-44"
-                />
-              </div>
-            </>
-          )}
-
-          <Button
-            type="button"
-            size="sm"
-            onClick={handleCustomApply}
-            className="bg-[#006c3a] hover:bg-[#005a30] text-white"
-          >
-            Aplicar
-          </Button>
-
-          {dateError && (
-            <p className="text-sm text-destructive w-full">{dateError}</p>
-          )}
-        </div>
-      )}
+      <ReportQuerySelector query={query} onQueryChange={setQuery} />
 
       {/* Loading state */}
       {isLoading && <ReportSkeleton />}

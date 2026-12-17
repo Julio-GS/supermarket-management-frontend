@@ -38,7 +38,7 @@ export type { UseReportWindowResult } from "./application/use-report-window"
 // Infrastructure
 export { createMockReportRepository } from "./infrastructure/mock-report-repository"
 export { createApiRecentSalesAdapter } from "./infrastructure/api-recent-sales-adapter"
-export { createApiBusinessReportAdapter } from "./infrastructure/api-business-report-adapter"
+export { createApiBusinessReportAdapter, buildReportQueryParams } from "./infrastructure/api-business-report-adapter"
 export { reportRepository, businessReportPort } from "./infrastructure/report-repository-instance"
 
 // Composition
@@ -48,6 +48,8 @@ export { RecentSalesShell } from "./composition/recent-sales-shell"
 export { LowStockShell } from "./composition/low-stock-shell"
 
 // Presentation
+export { ReportQuerySelector } from "./presentation/report-query-selector"
+export type { ReportQuerySelectorProps } from "./presentation/report-query-selector"
 export type { SalesChartProps } from "./presentation/sales-chart"
 export { TopProducts } from "./presentation/top-products"
 export type { TopProductsProps } from "./presentation/top-products"

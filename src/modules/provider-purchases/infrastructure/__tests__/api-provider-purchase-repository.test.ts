@@ -174,7 +174,7 @@ describe("ApiProviderPurchaseRepository", () => {
         ],
       })
 
-      const result = await repo.report("week")
+      const result = await repo.report({ kind: "fixed", window: "week" })
 
       expect(mockApiRequest).toHaveBeenCalledWith(
         "/reports/provider-purchases/report?window=week"
@@ -187,6 +187,40 @@ describe("ApiProviderPurchaseRepository", () => {
       expect(result.paymentMethodBreakdown).toHaveLength(2)
       expect(result.paymentMethodBreakdown[0].method).toBe("transferencia")
       expect(result.paymentMethodBreakdown[0].amount).toBe("30000.00")
+    })
+
+    const rawReport = {
+      window: "custom",
+      range: { startsAt: "2026-12-01T03:00:00.000Z", endsAt: "2026-12-16T02:59:59.999Z" },
+      totalAmount: "10.00",
+      purchaseCount: 1,
+      paymentMethodBreakdown: [],
+    }
+
+    it("sends from/to (Argentina day bounds in UTC) for a custom range", async () => {
+      mockApiRequest.mockResolvedValue(rawReport)
+
+      const result = await repo.report({
+        kind: "custom-range",
+        startDate: "2026-12-01",
+        endDate: "2026-12-15",
+      })
+
+      expect(mockApiRequest).toHaveBeenCalledWith(
+        "/reports/provider-purchases/report?from=2026-12-01T03:00:00.000Z&to=2026-12-16T02:59:59.999Z"
+      )
+      expect(result.window).toBe("custom")
+      expect(result.range.endsAt).toBe("2026-12-16T02:59:59.999Z")
+    })
+
+    it("sends the full day bounds for a custom single day", async () => {
+      mockApiRequest.mockResolvedValue(rawReport)
+
+      await repo.report({ kind: "custom-single-day", date: "2026-07-15" })
+
+      expect(mockApiRequest).toHaveBeenCalledWith(
+        "/reports/provider-purchases/report?from=2026-07-15T03:00:00.000Z&to=2026-07-16T02:59:59.999Z"
+      )
     })
   })
 })

@@ -1,4 +1,5 @@
 import { apiRequest } from "@/shared/infrastructure/api-client"
+import { buildReportQueryParams, type ReportQuery } from "@/modules/reportes"
 import type { ProviderPurchasePort } from "../application/provider-purchase-port"
 import {
   toBackend,
@@ -11,7 +12,6 @@ import {
   type ProviderPurchaseInput,
   type ProviderPurchasePatch,
   type ProviderPurchaseReport,
-  type ReportWindow,
 } from "../domain/provider-purchase"
 
 export class ApiProviderPurchaseRepository implements ProviderPurchasePort {
@@ -53,9 +53,9 @@ export class ApiProviderPurchaseRepository implements ProviderPurchasePort {
     })
   }
 
-  async report(window: ReportWindow): Promise<ProviderPurchaseReport> {
+  async report(query: ReportQuery): Promise<ProviderPurchaseReport> {
     const response = await apiRequest<BackendProviderPurchaseReportDto>(
-      `/reports/provider-purchases/report?window=${window}`
+      `/reports/provider-purchases/report?${buildReportQueryParams(query)}`
     )
     return toDomainReport(response)
   }

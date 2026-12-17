@@ -3,7 +3,8 @@ import {
   createDesktopProviderPurchaseAdapter,
   isDesktopProviderPurchasesAvailable,
 } from "./desktop-provider-purchase-adapter"
-import type { ProviderPurchase, ProviderPurchaseInput, ProviderPurchasePatch, ProviderPurchaseReport, ReportWindow } from "../domain/provider-purchase"
+import type { ProviderPurchase, ProviderPurchaseInput, ProviderPurchasePatch, ProviderPurchaseReport } from "../domain/provider-purchase"
+import type { ReportQuery } from "@/modules/reportes"
 
 const desktopAdapter = isDesktopProviderPurchasesAvailable()
   ? createDesktopProviderPurchaseAdapter()
@@ -73,8 +74,8 @@ export const providerPurchaseRepository = desktopAdapter
       },
 
       // Report always uses server-side aggregation — delegate to API repository
-      report: async (window: ReportWindow): Promise<ProviderPurchaseReport> => {
-        return apiRepo.report(window)
+      report: async (query: ReportQuery): Promise<ProviderPurchaseReport> => {
+        return apiRepo.report(query)
       },
     }
   : apiRepo

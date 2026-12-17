@@ -5,14 +5,9 @@ import { Calendar, TrendingUp, CreditCard, Banknote, QrCode, FileText, HelpCircl
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
 import { formatCurrency } from "@/shared/presentation/currency"
+import { ReportQuerySelector, type ReportQuery } from "@/modules/reportes"
 import { paymentMethodLabel } from "./provider-purchases-table"
-import type { ReportWindow, ProviderPurchaseReport } from "../domain/provider-purchase"
-
-const WINDOW_OPTIONS: { value: ReportWindow; label: string }[] = [
-  { value: "day", label: "Hoy" },
-  { value: "week", label: "Semana" },
-  { value: "month", label: "Mes" },
-]
+import type { ProviderPurchaseReport } from "../domain/provider-purchase"
 
 /** Ícono por método de pago */
 function PaymentMethodIcon({ method }: { method: string }) {
@@ -28,8 +23,8 @@ function PaymentMethodIcon({ method }: { method: string }) {
 }
 
 interface ProviderPurchaseReportWidgetProps {
-  window: ReportWindow
-  onWindowChange: (w: ReportWindow) => void
+  query: ReportQuery
+  onQueryChange: (q: ReportQuery) => void
   report: ProviderPurchaseReport | null
   isLoading: boolean
   error?: string | null
@@ -38,7 +33,12 @@ interface ProviderPurchaseReportWidgetProps {
 function formatRangeLabel(startsAt: string, endsAt: string): string {
   try {
     const fmt = (d: string) =>
-      new Date(d).toLocaleDateString("es-AR", { day: "2-digit", month: "2-digit", year: "numeric" })
+      new Date(d).toLocaleDateString("es-AR", {
+        day: "2-digit",
+        month: "2-digit",
+        year: "numeric",
+        timeZone: "America/Argentina/Buenos_Aires",
+      })
     return `${fmt(startsAt)} – ${fmt(endsAt)}`
   } catch {
     return `${startsAt} – ${endsAt}`
@@ -46,34 +46,15 @@ function formatRangeLabel(startsAt: string, endsAt: string): string {
 }
 
 export function ProviderPurchaseReportWidget({
-  window,
-  onWindowChange,
+  query,
+  onQueryChange,
   report,
   isLoading,
   error,
 }: ProviderPurchaseReportWidgetProps) {
   return (
     <div className="flex flex-col gap-4">
-      {/* Window selector */}
-      <div className="flex items-center gap-2">
-        <Calendar className="size-4 text-muted-foreground" />
-        <div className="flex rounded-lg border border-border bg-background p-1">
-          {WINDOW_OPTIONS.map((opt) => (
-            <button
-              key={opt.value}
-              type="button"
-              onClick={() => onWindowChange(opt.value)}
-              className={`rounded-md px-3 py-1.5 text-sm font-medium transition-colors ${
-                window === opt.value
-                  ? "bg-[#006c3a] text-white shadow-sm"
-                  : "text-muted-foreground hover:text-foreground"
-              }`}
-            >
-              {opt.label}
-            </button>
-          ))}
-        </div>
-      </div>
+      <ReportQuerySelector query={query} onQueryChange={onQueryChange} />
 
       {isLoading && (
         <div className="flex items-center justify-center py-8 text-sm text-muted-foreground">
