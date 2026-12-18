@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { createDesktopCheckoutAdapter } from "../desktop-checkout-adapter";
-import type { OfflineSaleIpcResult } from "@/shared/infrastructure/market-desktop-config";
+import type { OfflineSaleInput, OfflineSaleIpcResult } from "@/shared/infrastructure/market-desktop-config";
 import type { CheckoutDraft } from "../../application/checkout-port";
 
 // ---------------------------------------------------------------------------
@@ -32,6 +32,7 @@ const nonFiscalCheckout: CheckoutDraft = {
       kind: "catalog-fixed" as const,
       productId: "prod-1",
       quantity: 2,
+      priceSnapshot: { name: "Manzana Roja", unitPrice: "100.00", subtotal: "200.00", discountAmount: "0.00" },
     },
   ],
   paymentMethods: [{ method: "cash", amount: "200.00" }],
@@ -228,7 +229,12 @@ describe("createDesktopCheckoutAdapter", () => {
       // sale total is 3500 but cash tendered is 4000
       const overpaymentCheckout: CheckoutDraft = {
         items: [
-          { kind: "catalog-fixed" as const, productId: "prod-1", quantity: 1 },
+          {
+            kind: "catalog-fixed" as const,
+            productId: "prod-1",
+            quantity: 1,
+            priceSnapshot: { name: "Manzana Roja", unitPrice: "3500.00", subtotal: "3500.00", discountAmount: "0.00" },
+          },
         ],
         paymentMethods: [{ method: "cash", amount: "4000.00" }],
         invoiceRequested: false,
@@ -292,6 +298,153 @@ describe("createDesktopCheckoutAdapter", () => {
       const lookupResult = await get(saleId);
       expect(lookupResult.success).toBe(true);
       expect(lookupResult.sale?.id).toBe(saleId);
+    });
+  });
+
+  describe("catalog price snapshot on offline sale rows", () => {
+    const snapshotCheckout: CheckoutDraft = {
+      items: [
+        {
+          kind: "catalog-fixed",
+          productId: "prod-1",
+          quantity: 2,
+          priceSnapshot: { name: "Manzana Roja", unitPrice: "1.20", subtotal: "2.40", discountAmount: "0.24" },
+        },
+      ],
+      paymentMethods: [{ method: "card", amount: "2.16" }],
+      invoiceRequested: false,
+      saleTotal: "2.16",
+    };
+
+    it("sends the cart price snapshot for catalog-fixed rows instead of zeros", async () => {
+      const { complete } = mockSalesBridge(() => Promise.resolve(successResult()));
+
+      await createDesktopCheckoutAdapter().save(snapshotCheckout);
+
+      const input = complete.mock.calls[0]?.[0] as OfflineSaleInput;
+      expect(input.items[0]).toEqual({
+        productId: "prod-1",
+        name: "Manzana Roja",
+        quantity: 2,
+        unitPrice: "1.20",
+        subtotal: "2.40",
+        discountAmount: "0.24",
+      });
+    });
+
+    it("fails closed without sending a catalog row that lacks a price snapshot", async () => {
+      const { complete } = mockSalesBridge(() => Promise.resolve(successResult()));
+      const withoutSnapshot: CheckoutDraft = {
+        ...snapshotCheckout,
+        items: [{ kind: "catalog-fixed", productId: "prod-1", quantity: 2 }],
+      };
+
+      await expect(createDesktopCheckoutAdapter().save(withoutSnapshot)).rejects.toMatchObject({
+        code: "SERVER_ERROR",
+      });
+      expect(complete).not.toHaveBeenCalled();
+    });
+
+    it("maps persisted items and payments from the complete result without a second IPC read", async () => {
+      const { get } = mockSalesBridge(() => Promise.resolve({
+        success: true,
+        sale: {
+          ...successResult().sale!,
+          items: [
+            {
+              productId: "prod-1",
+              name: "Manzana Roja",
+              quantity: 2,
+              unitPrice: "1.20",
+              subtotal: "2.40",
+              discountAmount: "0.24",
+              appliedPromotions: [],
+              appliedPromotionId: null,
+              appliedPromotionType: null,
+            },
+          ],
+          paymentMethods: [{ method: "card", amount: "2.16" }],
+        },
+      }));
+
+      const sale = await createDesktopCheckoutAdapter().save(snapshotCheckout);
+
+      expect(get).not.toHaveBeenCalled();
+      expect(sale.items[0]).toMatchObject({ productId: "prod-1", name: "Manzana Roja", unitPrice: "1.20", subtotal: "2.40", discountAmount: "0.24" });
+      expect(sale.paymentMethods).toEqual([{ method: "card", amount: "2.16" }]);
+    });
+
+    it("falls back to the sent rows when the complete result carries no details", async () => {
+      const { get } = mockSalesBridge(() => Promise.resolve(successResult()));
+
+      const sale = await createDesktopCheckoutAdapter().save(snapshotCheckout);
+
+      expect(get).not.toHaveBeenCalled();
+      expect(sale.items[0]).toMatchObject({ name: "Manzana Roja", unitPrice: "1.20", subtotal: "2.40", discountAmount: "0.24" });
+      expect(sale.paymentMethods).toEqual([{ method: "card", amount: "2.16" }]);
+    });
+
+    it("sends the sale-level manual discount to the IPC bridge when the draft carries one", async () => {
+      const { complete } = mockSalesBridge(() => Promise.resolve(successResult()));
+      const draft: CheckoutDraft = {
+        ...snapshotCheckout,
+        manualDiscount: { modality: "percentage", percentage: "10", amount: "0.22" },
+      };
+
+      await createDesktopCheckoutAdapter().save(draft);
+
+      const input = complete.mock.calls[0]?.[0] as OfflineSaleInput;
+      expect(input.manualDiscount).toEqual({ modality: "percentage", percentage: "10", amount: "0.22" });
+      expect(input.items[0].discountAmount).toBe("0.24");
+    });
+
+    it("maps the persisted manual discount from the complete result onto the Sale", async () => {
+      mockSalesBridge(() => Promise.resolve({
+        success: true,
+        sale: {
+          ...successResult().sale!,
+          items: [{ productId: "prod-1", name: "Manzana Roja", quantity: 2, unitPrice: "1.20", subtotal: "2.40", discountAmount: "0.24", appliedPromotions: [], appliedPromotionId: null, appliedPromotionType: null }],
+          paymentMethods: [{ method: "card", amount: "2.16" }],
+          manualDiscountAmount: "0.22",
+          manualDiscountModality: "percentage",
+          manualDiscountPercentage: "10",
+        },
+      }));
+
+      const sale = await createDesktopCheckoutAdapter().save(snapshotCheckout);
+
+      expect(sale).toMatchObject({ manualDiscountAmount: "0.22", manualDiscountModality: "percentage", manualDiscountPercentage: "10" });
+    });
+
+    it("keeps the sent manual discount on the Sale when the complete result carries no details", async () => {
+      mockSalesBridge(() => Promise.resolve(successResult()));
+      const draft: CheckoutDraft = {
+        ...snapshotCheckout,
+        manualDiscount: { modality: "fixed", amount: "1.00" },
+      };
+
+      const sale = await createDesktopCheckoutAdapter().save(draft);
+
+      expect(sale).toMatchObject({ manualDiscountAmount: "1.00", manualDiscountModality: "fixed", manualDiscountPercentage: null });
+    });
+
+    it("reports a confirmed zero manual discount when none was captured", async () => {
+      mockSalesBridge(() => Promise.resolve(successResult()));
+
+      const sale = await createDesktopCheckoutAdapter().save(snapshotCheckout);
+
+      expect(sale).toMatchObject({ manualDiscountAmount: "0.00", manualDiscountModality: null, manualDiscountPercentage: null });
+    });
+
+    it.each(["cash", "transfer", "card", "qr"] as const)("sends %s payments offline without a connectivity gate", async (method) => {
+      const { complete } = mockSalesBridge(() => Promise.resolve(successResult()));
+      const draft: CheckoutDraft = { ...snapshotCheckout, paymentMethods: [{ method, amount: "2.16" }] };
+
+      const sale = await createDesktopCheckoutAdapter().save(draft);
+
+      const input = complete.mock.calls[0]?.[0] as OfflineSaleInput;
+      expect(input.payments).toEqual([{ method, amount: "2.16" }]);
+      expect(sale.paymentMethods).toEqual([{ method, amount: "2.16" }]);
     });
   });
 });

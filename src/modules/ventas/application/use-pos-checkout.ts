@@ -5,11 +5,11 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import type { PaymentAllocation, Sale } from "../domain/sale"
 import type { CheckoutError } from "../domain/checkout-error"
 import type { CatalogFilters, CatalogProduct, CatalogQueryPort } from "./catalog-query-port"
-import type { CheckoutPort, CheckoutItemDraft, SplitTicketGroupDraft, ItemSplitTicketDraft, ManualDiscountDraft } from "./checkout-port"
+import type { CheckoutPort, CheckoutItemDraft, SplitTicketGroupDraft, ItemSplitTicketDraft, ManualDiscountDraft, CatalogLinePriceSnapshot } from "./checkout-port"
 import type { PaymentMethodCode } from "../domain/payment-method"
-import type { CartItem } from "../domain/cart"
+import type { CartItem, CatalogCartItem } from "../domain/cart"
 import { centsToDecimal, toCents } from "../domain/money"
-import { manualDiscountPercentageString, type ManualDiscountCode } from "../domain/checkout-pricing"
+import { calculateCheckoutPricing, manualDiscountPercentageString, type ManualDiscountCode } from "../domain/checkout-pricing"
 import { validateAdHocDrafts } from "../domain/ad-hoc-item"
 import type { AdHocItemDraft } from "../domain/ad-hoc-item"
 import { POS_CATALOG_QUERY_KEY } from "@/shared/infrastructure/query-keys"
@@ -166,6 +166,25 @@ function validateFiscalVat(items: CartItem[]): string | null {
   return null
 }
 
+/**
+ * Cart price snapshot for a catalog row. Amounts come from the existing checkout pricing,
+ * the calculation that drives the displayed totals, so the persisted row matches what the
+ * cashier sees. Promotion discounts are per line; the sale-level manual discount is not
+ * allocated to lines here.
+ */
+function buildCatalogPriceSnapshot(item: CatalogCartItem): CatalogLinePriceSnapshot {
+  const { subtotalCents, promotionDiscountCents } = calculateCheckoutPricing({
+    items: [item],
+    manualDiscount: null,
+  })
+  return {
+    name: item.product.name,
+    unitPrice: item.manualLineTotal ?? item.product.price.toFixed(2),
+    subtotal: centsToDecimal(subtotalCents),
+    discountAmount: centsToDecimal(promotionDiscountCents),
+  }
+}
+
 export function usePosCheckout(
   catalogQueryPort: CatalogQueryPort,
   checkoutPort: CheckoutPort,
@@ -310,6 +329,7 @@ export function usePosCheckout(
               quantity: 1,
               lineTotal: item.manualLineTotal,
               splitTicket: perItemSplit,
+              priceSnapshot: buildCatalogPriceSnapshot(item),
             }
           }
           return {
@@ -317,6 +337,7 @@ export function usePosCheckout(
             productId: item.product.id,
             quantity: item.quantity,
             splitTicket: perItemSplit,
+            priceSnapshot: buildCatalogPriceSnapshot(item),
           }
         }),
         paymentMethods: effectiveAllocations,

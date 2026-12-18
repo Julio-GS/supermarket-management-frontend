@@ -19,6 +19,9 @@ export interface ProviderPurchase {
 
 export type ReportWindow = "day" | "week" | "month"
 
+/** Window echoed by the backend: a fixed window or "custom" for a from/to range. */
+export type ProviderPurchaseReportWindow = ReportWindow | "custom"
+
 export interface ProviderPurchaseReportRange {
   startsAt: string
   endsAt: string
@@ -30,7 +33,7 @@ export interface PaymentMethodBreakdown {
 }
 
 export interface ProviderPurchaseReport {
-  window: ReportWindow
+  window: ProviderPurchaseReportWindow
   range: ProviderPurchaseReportRange
   totalAmount: string
   purchaseCount: number
@@ -85,7 +88,7 @@ export function toDomainReport(
       }
 
   return {
-    window: dto.window as ReportWindow,
+    window: dto.window as ProviderPurchaseReportWindow,
     range: {
       startsAt: range.startsAt,
       endsAt: range.endsAt,

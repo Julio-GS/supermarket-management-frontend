@@ -6,8 +6,8 @@ import type {
   ProviderPurchase,
   ProviderPurchaseInput,
   ProviderPurchaseReport,
-  ReportWindow,
 } from "../../domain/provider-purchase"
+import type { ReportQuery } from "@/modules/reportes"
 import { ProviderPurchasesShell } from "../provider-purchases-shell"
 
 // ── Mocks ────────────────────────────────────────────────────────────────────
@@ -21,7 +21,7 @@ const mockUpdate = vi.fn<
 >()
 const mockDelete = vi.fn<(id: string) => Promise<void>>()
 const mockReport = vi.fn<
-  (window: ReportWindow) => Promise<ProviderPurchaseReport>
+  (query: ReportQuery) => Promise<ProviderPurchaseReport>
 >()
 
 vi.mock("../../infrastructure/api-provider-purchase-repository", () => ({
@@ -31,7 +31,7 @@ vi.mock("../../infrastructure/api-provider-purchase-repository", () => ({
     update: (id: string, patch: Partial<ProviderPurchaseInput>) =>
       mockUpdate(id, patch),
     delete: (id: string) => mockDelete(id),
-    report: (window: ReportWindow) => mockReport(window),
+    report: (query: ReportQuery) => mockReport(query),
   },
 }))
 
@@ -108,6 +108,7 @@ describe("ProviderPurchasesShell", () => {
 
   afterEach(() => {
     queryClient.clear()
+    localStorage.clear()
   })
 
   // ── Loading state ────────────────────────────────────────────────────────
@@ -180,6 +181,72 @@ describe("ProviderPurchasesShell", () => {
 
     const efectivoNodes = screen.getAllByText("Efectivo")
     expect(efectivoNodes.length).toBeGreaterThanOrEqual(1)
+  })
+
+  it("requests the fixed window by default and on window buttons", async () => {
+    mockList.mockResolvedValue([])
+    mockReport.mockResolvedValue(makeReport())
+
+    render(<ProviderPurchasesShell />, { wrapper: createWrapper(queryClient) })
+
+    await waitFor(() => {
+      expect(mockReport).toHaveBeenCalledWith({ kind: "fixed", window: "day" })
+    })
+
+    fireEvent.click(screen.getByRole("button", { name: "Semana" }))
+
+    await waitFor(() => {
+      expect(mockReport).toHaveBeenCalledWith({ kind: "fixed", window: "week" })
+    })
+  })
+
+  it("applies a custom date range from the Personalizado button", async () => {
+    mockList.mockResolvedValue([])
+    mockReport.mockResolvedValue(makeReport())
+
+    render(<ProviderPurchasesShell />, { wrapper: createWrapper(queryClient) })
+
+    fireEvent.click(screen.getByRole("button", { name: "Personalizado" }))
+    fireEvent.click(await screen.findByRole("button", { name: "Rango" }))
+
+    const [from, to] = Array.from(
+      document.querySelectorAll<HTMLInputElement>('input[type="date"]')
+    )
+    fireEvent.change(from, { target: { value: "2026-12-01" } })
+    fireEvent.change(to, { target: { value: "2026-12-15" } })
+    fireEvent.click(screen.getByRole("button", { name: "Aplicar" }))
+
+    await waitFor(() => {
+      expect(mockReport).toHaveBeenCalledWith({
+        kind: "custom-range",
+        startDate: "2026-12-01",
+        endDate: "2026-12-15",
+      })
+    })
+  })
+
+  it("rejects an end date before the start date without fetching", async () => {
+    mockList.mockResolvedValue([])
+    mockReport.mockResolvedValue(makeReport())
+
+    render(<ProviderPurchasesShell />, { wrapper: createWrapper(queryClient) })
+
+    fireEvent.click(screen.getByRole("button", { name: "Personalizado" }))
+    fireEvent.click(await screen.findByRole("button", { name: "Rango" }))
+    const [from, to] = Array.from(
+      document.querySelectorAll<HTMLInputElement>('input[type="date"]')
+    )
+    fireEvent.change(from, { target: { value: "2026-12-15" } })
+    fireEvent.change(to, { target: { value: "2026-12-01" } })
+    mockReport.mockClear()
+    fireEvent.click(screen.getByRole("button", { name: "Aplicar" }))
+
+    expect(
+      await screen.findByText(/la fecha final debe ser igual o posterior/i)
+    ).toBeInTheDocument()
+    expect(mockReport).not.toHaveBeenCalledWith(
+      expect.objectContaining({ kind: "custom-range", startDate: "2026-12-15" })
+    )
   })
 
   // ── Create flow ──────────────────────────────────────────────────────────

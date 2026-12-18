@@ -189,7 +189,7 @@ describe("saleToCheckoutTicketSnapshot — fiscal sale", () => {
 // ---------------------------------------------------------------------------
 
 describe("saleToCheckoutTicketSnapshot — edge cases", () => {
-  it("maps sale items with empty name to empty string", () => {
+  it("maps sale items with empty name to the neutral label", () => {
     const sale = makeSale({
       items: [
         {
@@ -210,7 +210,7 @@ describe("saleToCheckoutTicketSnapshot — edge cases", () => {
     const snapshot = saleToCheckoutTicketSnapshot(sale)
 
     expect(snapshot.items).toHaveLength(1)
-    expect(snapshot.items[0].name).toBe("")
+    expect(snapshot.items[0].name).toBe("Producto")
   })
 
   it("maps a sale with no items to an empty items array", () => {
@@ -306,3 +306,20 @@ describe("saleToCheckoutTicketSnapshot — edge cases", () => {
         })).manualDiscountAmount).toBe("0.00")
       })
     })
+describe("saleToCheckoutTicketSnapshot — blank item names", () => {
+  it("never yields a blank name: falls back to description, then to a neutral label", () => {
+    const base = makeSale().items[0]
+    const snapshot = saleToCheckoutTicketSnapshot(makeSale({
+      items: [
+        { ...base, name: "", description: "Detalle manual" },
+        { ...base, name: "   ", description: undefined },
+        { ...base, name: "Leche entera 1L" },
+      ],
+    }))
+    expect(snapshot.items.map((i) => i.name)).toEqual([
+      "Detalle manual",
+      "Producto",
+      "Leche entera 1L",
+    ])
+  })
+})

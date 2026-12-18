@@ -24,6 +24,16 @@ Open [http://localhost:3000](http://localhost:3000) with your browser to see the
 
 You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
 
+## Offline checkout tests
+
+The offline checkout tests use synthetic IPC and fetch mocks only. Run them with the isolated config, which does not load the project-root `.env` and keeps temporary and cache files under `.tmp-offline/`:
+
+```bash
+TEMP="$PWD/.tmp-offline/tmp" TMP="$PWD/.tmp-offline/tmp" TMPDIR="$PWD/.tmp-offline/tmp" node node_modules/vitest/vitest.mjs run --config vitest.offline.config.mts
+```
+
+The desktop adapter sends each catalog row with the cart price snapshot from the existing checkout pricing. It fails closed when a catalog row has no snapshot, and it reads persisted items and payments back through `sales.get`, falling back to the rows it sent.
+
 ## Learn More
 
 To learn more, take a look at the following resources:

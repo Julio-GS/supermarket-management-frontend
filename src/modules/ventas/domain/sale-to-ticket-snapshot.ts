@@ -10,9 +10,9 @@ import type { SplitTicketGroupDraft } from "../application/checkout-port"
  * - Never uses current cart state or discount rules.
  * - Never invents manual discount metadata for historical sales.
  *
- * manualDiscount / manualDiscountCents are always set to null / 0
- * because the Sale type does not carry manual-discount metadata.
- * The printed ticket will show stored totals without inventing labels.
+ * manualDiscount / manualDiscountCents stay null / 0: the ticket label is a cart
+ * code that persisted sales do not store. The stored amount is carried in
+ * manualDiscountAmount (null = unknown, "0.00" = confirmed zero) and reprinted as persisted.
  */
 export function saleToCheckoutTicketSnapshot(sale: Sale): CheckoutTicketSnapshot {
   return {
@@ -40,8 +40,7 @@ export function saleToCheckoutTicketSnapshot(sale: Sale): CheckoutTicketSnapshot
     // Authoritative sale total — MUST come from the persisted sale
     total: sale.total,
 
-    // Historical sales do not carry manual discount metadata.
-    // Do NOT invent labels; the printer will render stored totals as-is.
+    // No cart code label for historical sales; do NOT invent one.
     manualDiscount: null,
     manualDiscountCents: 0,
     manualDiscountAmount: sale.manualDiscountAmount ?? null,
@@ -56,7 +55,7 @@ function mapSaleItemToTicketLine(item: SaleItem): TicketItemLine {
   const isAdHoc = item.kind === "ad-hoc"
   return {
     productId: item.productId,
-    name: item.name,
+    name: item.name?.trim() || item.description?.trim() || "Producto",
     description: item.description,
     quantity: item.quantity,
     unitPrice: item.unitPrice,
